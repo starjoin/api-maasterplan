@@ -58,6 +58,9 @@ const envSchema = z.object({
   SIRI_VM_USER: z.string().default('demo'),
   SIRI_VM_PASSWORD: z.string().default('demo4dev'),
   SIRI_VM_POLL_MS: z.coerce.number().default(10_000),
+  // Cloudflare Access : domaine d’équipe (xxx.cloudflareaccess.com) et tag AUD de l’application Dashboard
+  CF_ACCESS_TEAM_DOMAIN: z.string().optional(),
+  CF_ACCESS_AUD: z.string().optional(),
   SIRI_VM_ENABLED: z
     .enum(['true', 'false'])
     .default('true')

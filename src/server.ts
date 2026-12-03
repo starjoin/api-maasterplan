@@ -1,4 +1,5 @@
 import { registerDatabaseScope } from './db.js'
+import { registerCloudflareAccess } from './auth/cloudflare-access.js'
 import { inventoryRoutes } from './admin/inventory.js'
 import Fastify from 'fastify'
 import cors from '@fastify/cors'
@@ -24,6 +25,7 @@ export async function buildServer() {
     },
   })
 
+  registerCloudflareAccess(app)
   registerDatabaseScope(app)
 
   await app.register(cors, {
