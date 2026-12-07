@@ -2,6 +2,7 @@ import type { ResponseSchema } from './types.js'
 import { project } from './resolver.js'
 import * as sae from '../sae/handlers.js'
 import * as siri from '../siri/handlers.js'
+import { lineDay } from '../sae/line-day.js'
 
 /**
  * Presets = handlers codés qui produisent un JSON au format Navitia (le format de l'API
@@ -16,6 +17,7 @@ export type PresetId =
   | 'line_thermometer'
   | 'line_geojson'
   | 'line_schedules'
+  | 'line_day'
   | 'stop_points_list'
   | 'stop_areas_list'
   | 'stop_point_detail'
@@ -189,6 +191,20 @@ export const PRESET_CATALOG: PresetMeta[] = [
     entity: 'StopTime',
     multiple: false,
     pathHint: '/v1/lines/:id/route_schedules',
+  },
+  {
+    id: 'line_day',
+    label: 'Journée de ligne',
+    description: 'Courses qui circulent à une date (calendriers résolus), horaires alignés sur les arrêts, tracé par direction',
+    responseKeys: ['line_id', 'color', 'date', 'service_day', 'service_range', 'trip_count', 'total_trips', 'unresolved_trips', 'directions'],
+    inputs: [
+      ID,
+      { name: 'date', type: 'string', location: 'query', description: 'AAAA-MM-JJ (défaut : aujourd’hui à Paris)' },
+    ],
+    data: 'transport',
+    entity: 'StopTime',
+    multiple: false,
+    pathHint: '/v1/lines/:id/day',
   },
   {
     id: 'stop_points_list',
@@ -502,6 +518,9 @@ export async function resolvePreset(schema: ResponseSchema, input: Record<string
       break
     case 'line_schedules':
       result = await sae.lineSchedules(id, q)
+      break
+    case 'line_day':
+      result = await lineDay(id, q.date)
       break
     case 'stop_points_list':
       result = await sae.listStopPoints(q)

@@ -405,6 +405,28 @@ const SAE_PRESETS: EndpointDef[] = [
     params: [{ name: 'id', type: 'string', location: 'path', required: true }],
   },
   {
+    path: '/v1/lines/:id/day',
+    method: 'GET',
+    description: 'Journée de ligne : courses du jour, horaires et tracé',
+    isActive: true,
+    responseSchema: preset('line_day', 'StopTime', { multiple: false }),
+    params: [
+      { name: 'id', type: 'string', location: 'path', required: true },
+      { name: 'date', type: 'string', location: 'query', required: false },
+    ],
+  },
+  {
+    path: '/v1/lignes/:id/jour',
+    method: 'GET',
+    description: 'Alias FR — journée de ligne',
+    isActive: true,
+    responseSchema: preset('line_day', 'StopTime', { multiple: false }),
+    params: [
+      { name: 'id', type: 'string', location: 'path', required: true },
+      { name: 'date', type: 'string', location: 'query', required: false },
+    ],
+  },
+  {
     path: '/v1/stop_points',
     method: 'GET',
     description: 'Liste des arrêts',
