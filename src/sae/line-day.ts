@@ -75,7 +75,7 @@ function isoDate(compact: string) {
  */
 const SERVICE_DAY_START = '04:00:00'
 
-function shiftServiceDate(compact: string, days: number) {
+export function shiftServiceDate(compact: string, days: number) {
   const d = new Date(`${isoDate(compact)}T12:00:00Z`)
   d.setUTCDate(d.getUTCDate() + days)
   return d.toISOString().slice(0, 10).replace(/-/g, '')
@@ -101,14 +101,14 @@ const WEEKDAY_FIELDS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 
  * Services actifs à une date : calendar.txt (jours + période) puis calendar_dates.txt
  * (1 = ajout, 2 = suppression). Renvoie aussi les services sans aucune règle connue.
  */
-export async function resolveServicesForDate(serviceIds: string[], date: string) {
+export async function resolveServicesForDate(serviceIds: string[], date: string, client: Pick<typeof prisma, 'calendar' | 'calendarDate'> = prisma) {
   const ids = [...new Set(serviceIds)]
   const weekday = WEEKDAY_FIELDS[new Date(`${isoDate(date)}T00:00:00Z`).getUTCDay()]
 
   const [calendars, exceptions, knownDates] = await Promise.all([
-    prisma.calendar.findMany({ where: { serviceId: { in: ids } } }),
-    prisma.calendarDate.findMany({ where: { serviceId: { in: ids }, date } }),
-    prisma.calendarDate.groupBy({
+    client.calendar.findMany({ where: { serviceId: { in: ids } } }),
+    client.calendarDate.findMany({ where: { serviceId: { in: ids }, date } }),
+    client.calendarDate.groupBy({
       by: ['serviceId'],
       where: { serviceId: { in: ids } },
       _min: { date: true },

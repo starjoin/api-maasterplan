@@ -325,10 +325,11 @@ export const SAE_OPENAPI_PATHS: Record<string, Record<string, unknown>> = {
       tags: ['SAE (natif)'],
       summary: 'Horaires / départs d’un arrêt',
       description:
-        'Timetable au sens SAE : prochains passages à un arrêt. `from_time`, `line_id` optionnels. Alias FR : `/api/v1/arrets/{id}/horaires`.',
+        'Départs d’un arrêt ou d’une zone d’arrêts, courses en circulation le jour demandé, jusqu’à 04:00 le lendemain. `departure_date_time` est l’heure réelle ; `departure_time` garde l’heure GTFS (au-delà de 24:00 après minuit). Alias FR : `/api/v1/arrets/{id}/horaires`.',
       operationId: 'getStopSchedules',
       parameters: [
         { name: 'id', in: 'path', required: true, schema: { type: 'string' }, example: 'S1234' },
+        { name: 'date', in: 'query', schema: { type: 'string', format: 'date' }, example: '2026-12-22' },
         { name: 'from_time', in: 'query', schema: { type: 'string' }, example: '08:00:00' },
         { name: 'line_id', in: 'query', schema: { type: 'string' }, example: '82' },
         { name: 'limit', in: 'query', schema: { type: 'integer' }, example: 30 },

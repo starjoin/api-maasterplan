@@ -3,6 +3,9 @@ import { getDatasetStats } from '../gtfs/sync.js'
 import { resolveCommercialModeNavitia } from './commercial-modes.js'
 import { gtfsTypesForModeId, hexColor, modeFromGtfsType, PHYSICAL_MODES } from './modes.js'
 import { buildNavitiaLine, buildNavitiaLines } from './line-navitia.js'
+import { ParamError } from '../engine/model.js'
+import { findDepartures, parseMoment, type Passage } from './departures.js'
+import { parseServiceDate, resolveServicesForDate } from './line-day.js'
 import { geometryFeatureCollection, geometryFromRouteExtras } from '../navitia/line-geometries.js'
 
 type Query = Record<string, string | undefined>
@@ -326,40 +329,63 @@ export async function lineGeojson(routeId: string, q: Query) {
   }
 }
 
-/** Horaires / route_schedules d'une ligne */
+function momentOf(q: Query) {
+  const moment = parseMoment(q)
+  if (!moment) throw new ParamError('Date ou heure illisible : date=AAAA-MM-JJ, from_time=HH:MM[:SS], from_datetime ISO 8601')
+  return moment
+}
+
+/** Champs horaires communs ; `*_time` garde l'heure GTFS (au-delà de 24:00 après minuit). */
+const formatPassage = (p: Passage) => ({
+  arrival_time: p.arrivalTime,
+  departure_time: p.departureTime,
+  arrival_date_time: p.arrivalDateTime,
+  departure_date_time: p.departureDateTime,
+  service_date: p.serviceDate,
+  stop_sequence: p.stopSequence,
+})
+
+const isoDay = (d: string) => `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`
+
+/** Horaires / route_schedules d'une ligne, un jour donné */
 export async function lineSchedules(routeId: string, q: Query) {
+  const moment = momentOf(q)
   const route = await prisma.route.findUnique({ where: { routeId } })
   if (!route) return null
 
-  const limit = parseLimit(q, 100, 500)
-  const fromTime = q.from_datetime?.slice(11, 19) ?? q.from_time
   const stopId = q.stop_point_id ?? q.stop_id
-
-  const stopTimes = await prisma.$queryRaw<import('@prisma/client').StopTime[]>`SELECT s.* FROM StopTime s JOIN Trip t ON t.tripId=s.tripId WHERE t.routeId=${routeId} AND (${stopId ?? null} IS NULL OR s.stopId=${stopId ?? null}) AND (${fromTime ?? null} IS NULL OR s.departureTime>=${fromTime ?? null}) ORDER BY s.departureTime, s.id LIMIT ${limit}`
-  const trips = await prisma.trip.findMany({ where: { tripId: { in: [...new Set(stopTimes.map(s => s.tripId))] } } })
-  const tripMap = new Map(trips.map(t => [t.tripId, t]))
-
-  const stopIds = [...new Set(stopTimes.map((st) => st.stopId))]
-  const stops = await prisma.stop.findMany({ where: { stopId: { in: stopIds } } })
+  const passages = await findDepartures(
+    { routeId, ...(stopId ? { stopIds: await stopIdsOf(stopId) } : {}) },
+    moment,
+    parseLimit(q, 100, 500),
+  )
+  const trips = await prisma.trip.findMany({ where: { tripId: { in: [...new Set(passages.map((p) => p.tripId))] } } })
+  const tripMap = new Map(trips.map((t) => [t.tripId, t]))
+  const stops = await prisma.stop.findMany({ where: { stopId: { in: [...new Set(passages.map((p) => p.stopId))] } } })
   const stopMap = new Map(stops.map((s) => [s.stopId, s]))
 
   return {
     line: formatLine(route),
-    route_schedules: stopTimes.map((st) => {
-      const trip = tripMap.get(st.tripId)
-      const stop = stopMap.get(st.stopId)
+    date: isoDay(moment.date),
+    route_schedules: passages.map((p) => {
+      const trip = tripMap.get(p.tripId)
+      const stop = stopMap.get(p.stopId)
       return {
-        stop_point: stop ? formatStop(stop) : { id: st.stopId },
-        vehicle_journey_id: st.tripId,
-        headsign: trip?.headsign ?? st.headsign,
+        stop_point: stop ? formatStop(stop) : { id: p.stopId },
+        vehicle_journey_id: p.tripId,
+        headsign: trip?.headsign ?? p.headsign,
         direction_id: trip?.directionId,
         service_id: trip?.serviceId,
-        arrival_time: st.arrivalTime,
-        departure_time: st.departureTime,
-        stop_sequence: st.stopSequence,
+        ...formatPassage(p),
       }
     }),
   }
+}
+
+/** Un arrêt, ou tous les quais d'une zone d'arrêts. */
+async function stopIdsOf(stopId: string) {
+  const children = await prisma.stop.findMany({ where: { parentStation: stopId }, select: { stopId: true } })
+  return [stopId, ...children.map((c) => c.stopId)]
 }
 
 export async function listStopPoints(q: Query) {
@@ -404,38 +430,31 @@ export async function getStopPoint(stopId: string) {
   }
 }
 
-/** Horaires / départs d'un arrêt */
+/** Horaires / départs d'un arrêt ou d'une zone d'arrêts, un jour donné */
 export async function stopSchedules(stopId: string, q: Query) {
+  const moment = momentOf(q)
   const stop = await prisma.stop.findUnique({ where: { stopId } })
   if (!stop) return null
 
-  const limit = parseLimit(q, 50, 300)
-  const fromTime = q.from_datetime?.slice(11, 19) ?? q.from_time
   const routeId = q.line_id ?? q.route_id
-
-  const stopTimes = await prisma.$queryRaw<import('@prisma/client').StopTime[]>`SELECT s.* FROM StopTime s JOIN Trip t ON t.tripId=s.tripId WHERE s.stopId=${stopId} AND (${routeId ?? null} IS NULL OR t.routeId=${routeId ?? null}) AND (${fromTime ?? null} IS NULL OR s.departureTime>=${fromTime ?? null}) ORDER BY s.departureTime, s.id LIMIT ${limit}`
-
-  const trips = await prisma.trip.findMany({
-    where: { tripId: { in: stopTimes.map((st) => st.tripId) } },
-  })
+  const passages = await findDepartures({ stopIds: await stopIdsOf(stopId), routeId }, moment, parseLimit(q, 50, 300))
+  const trips = await prisma.trip.findMany({ where: { tripId: { in: [...new Set(passages.map((p) => p.tripId))] } } })
   const tripMap = new Map(trips.map((t) => [t.tripId, t]))
-
-  const routeIds = [...new Set(trips.map((t) => t.routeId))]
-  const routes = await prisma.route.findMany({ where: { routeId: { in: routeIds } } })
+  const routes = await prisma.route.findMany({ where: { routeId: { in: [...new Set(trips.map((t) => t.routeId))] } } })
   const routeMap = new Map(routes.map((r) => [r.routeId, r]))
 
   return {
     stop_point: formatStop(stop),
-    stop_schedules: stopTimes.map((st) => {
-      const trip = tripMap.get(st.tripId)
+    date: isoDay(moment.date),
+    stop_schedules: passages.map((p) => {
+      const trip = tripMap.get(p.tripId)
       const route = trip ? routeMap.get(trip.routeId) : undefined
       return {
-        departure_time: st.departureTime,
-        arrival_time: st.arrivalTime,
-        stop_sequence: st.stopSequence,
-        headsign: trip?.headsign ?? st.headsign,
+        ...formatPassage(p),
+        stop_point_id: p.stopId,
+        headsign: trip?.headsign ?? p.headsign,
         direction_id: trip?.directionId,
-        vehicle_journey_id: st.tripId,
+        vehicle_journey_id: p.tripId,
         line: route ? formatLine(route) : null,
       }
     }),
@@ -685,6 +704,13 @@ export async function listVehicleJourneys(q: Query) {
   const where: Record<string, unknown> = {}
   if (q.line_id || q.route_id) where.routeId = q.line_id ?? q.route_id
   if (q.direction_id !== undefined) where.directionId = parseInt(q.direction_id, 10)
+  if (q.date) {
+    const date = parseServiceDate(q.date)
+    if (!date) throw new ParamError('Date illisible : date=AAAA-MM-JJ')
+    const services = await prisma.trip.findMany({ where, select: { serviceId: true }, distinct: ['serviceId'] })
+    const { active } = await resolveServicesForDate(services.map((s) => s.serviceId), date)
+    where.serviceId = { in: [...active] }
+  }
 
   const [rows, total] = await Promise.all([
     prisma.trip.findMany({ where, take: limit, skip: offset, orderBy: { tripId: 'asc' } }),

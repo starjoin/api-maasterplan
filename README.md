@@ -85,6 +85,14 @@ Rapprochement observé le 10 octobre 2026 entre les deux publications :
 
 NeTEx ajoute 43 lignes et 3 211 arrêts, dont 1 785 POI, absents du GTFS. GTFS est la seule source de shapes. Ces correspondances sont à revérifier si l’un des producteurs change ses identifiants.
 
+## Horaires par jour
+
+`/v1/arrets/:id/horaires`, `/v1/lignes/:id/horaires` et leurs équivalents anglais ne rendent que les courses qui circulent le jour demandé (`date`, aujourd'hui par défaut), de 04:00 à 04:00 le lendemain, ou à partir de `from_time` / `from_datetime`. Un identifiant de zone d'arrêts réunit ses quais. `departure_date_time` donne l'heure réelle ; `departure_time` garde l'heure GTFS.
+
+Un endpoint déjà créé n'est jamais réécrit : pour y ajouter le paramètre `date`, utiliser « Configuration d'origine » dans le Designer. Sans cela, il rend déjà les seules courses du jour.
+
+La préparation du calculateur d'itinéraire est décrite dans [docs/ITINERAIRE.md](docs/ITINERAIRE.md).
+
 ## Développement et vérification
 
 ```sh
